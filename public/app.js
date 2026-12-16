@@ -78,6 +78,9 @@ const state = {
   busy: false,
   view: 'idle',
   voiceboxOnline: null,
+  diagnostics: null,
+  diagnosticsError: '',
+  diagnosticsBusy: false,
   sampleFile: null,
   sampleObjectUrl: null,
   sampleDuration: null,
@@ -132,6 +135,16 @@ function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function timeoutSignal(ms) {
+  if (!(ms > 0)) return undefined;
+  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+    return AbortSignal.timeout(ms);
+  }
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), ms);
+  return controller.signal;
+}
+
 function formatBytes(bytes) {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 MB';
   const units = ['B', 'KB', 'MB', 'GB'];
@@ -160,6 +173,18 @@ function formatRange(start, end) {
 
 function languageLabel(code) {
   return NARRATION_LANGUAGES.find(([value]) => value === code)?.[1] || code;
+}
+
+const WHISPER_PREFERENCE = ['whisper-turbo', 'whisper-large', 'whisper-medium', 'whisper-small', 'whisper-base'];
+
+function preferredWhisperModel() {
+  const installed = state.diagnostics?.checks?.models?.installed || [];
+  for (const name of WHISPER_PREFERENCE) {
+    if (installed.some((item) => item.kind === 'speech' && item.name === name)) {
+      return name.replace(/^whisper-/, '');
+    }
+  }
+  return null;
 }
 
 function extOf(name) {
@@ -216,22 +241,37 @@ async function responseError(response) {
     code = detail.code || null;
     if (!message && Array.isArray(detail.loc)) message = 'The request was not valid for Voicebox.';
   }
-  if (!message) message = data?.error || `Request failed (${response.status}).`;
+  if (!message) {
+    message =
+      response.status === 502
+        ? 'Voicebox is not reachable. Check that Voicebox is running on the laptop and Tailscale is connected, then try again.'
+        : `Request failed (${response.status}).`;
+  }
   if (response.status === 401) message = 'Your session ended. Enter the access code again.';
-  if (response.status === 502) message = 'Voicebox is not reachable. Start Voicebox on this computer, then try again.';
   return new ApiError(message, { status: response.status, code, payload: data });
 }
 
 async function vbFetch(path, options = {}) {
+  const { timeoutMs = 45000, ...fetchOptions } = options;
   let response;
   try {
     response = await fetch(`/api/vb${path}`, {
       credentials: 'same-origin',
       cache: 'no-store',
-      ...options,
+      signal: timeoutSignal(timeoutMs),
+      ...fetchOptions,
     });
-  } catch {
-    throw new ApiError('Narrator could not reach its local server. Is the Narrator terminal still running?', { status: 0 });
+  } catch (err) {
+    if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
+      throw new ApiError(
+        'Voicebox took too long to answer. Check that the laptop is awake, Voicebox is running, and Tailscale is connected, then try again.',
+        { status: 0, code: 'timeout' },
+      );
+    }
+    throw new ApiError(
+      'Narrator could not reach its server. Check Tailscale and the Narrator terminal, then try again.',
+      { status: 0 },
+    );
   }
   if (response.status === 401) {
     showLogin('Your session ended. Enter the access code again.');
@@ -251,6 +291,8 @@ async function vbJson(path, options = {}) {
 function showLogin(message = '') {
   state.cancelled = true;
   state.busy = false;
+  closeConnectionDialog();
+  closeVoiceDialog();
   $('appView').hidden = true;
   $('loginView').hidden = false;
   const error = $('loginError');
@@ -269,7 +311,11 @@ function showApp() {
 async function checkSession() {
   let response;
   try {
-    response = await fetch('/api/session', { credentials: 'same-origin', cache: 'no-store' });
+    response = await fetch('/api/session', {
+      credentials: 'same-origin',
+      cache: 'no-store',
+      signal: timeoutSignal(10000),
+    });
     if (!response.ok) throw new Error('Session check failed');
     const data = await response.json();
     if (!data.authenticated) {
@@ -301,6 +347,7 @@ async function onLoginSubmit(event) {
       credentials: 'same-origin',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ code }),
+      signal: timeoutSignal(15000),
     });
     if (!response.ok) throw await responseError(response);
     showApp();
@@ -315,7 +362,7 @@ async function onLoginSubmit(event) {
 
 async function onLogout() {
   try {
-    await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' });
+    await fetch('/api/logout', { method: 'POST', credentials: 'same-origin', signal: timeoutSignal(10000) });
   } catch {
     // ignore
   }
@@ -326,51 +373,273 @@ async function onLogout() {
 
 async function initApp() {
   state.voiceboxOnline = null;
-  setEnginePill('checking', 'Connecting');
+  state.diagnostics = null;
+  state.diagnosticsError = '';
+  setEnginePill('checking', 'Checking');
   await refreshEngine();
   updateStartButton();
 }
 
 function setEnginePill(kind, text) {
   const pill = $('enginePill');
-  pill.classList.remove('status-ok', 'status-bad', 'status-checking');
+  pill.classList.remove('status-ok', 'status-bad', 'status-warn', 'status-checking');
   pill.classList.add(`status-${kind}`);
   $('engineText').textContent = text;
 }
 
-async function refreshEngine() {
-  setEnginePill('checking', 'Connecting');
-  const button = $('retryEngineBtn');
-  if (button) button.disabled = true;
+async function fetchDiagnostics() {
+  const language = $('languageSelect')?.value || state.language || 'en';
+  let response;
   try {
-    const response = await fetch('/api/health', { credentials: 'same-origin', cache: 'no-store' });
+    response = await fetch(`/api/diagnostics?lang=${encodeURIComponent(language)}`, {
+      credentials: 'same-origin',
+      cache: 'no-store',
+      signal: timeoutSignal(20000),
+    });
+  } catch (err) {
+    if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
+      throw new ApiError('The connection check took too long. Check that the laptop is awake and Tailscale is connected.', {
+        status: 0,
+        code: 'timeout',
+      });
+    }
+    throw new ApiError('Narrator could not reach its server. Check Tailscale and the Narrator terminal, then try again.', {
+      status: 0,
+    });
+  }
+  if (response.status === 401) {
+    showLogin('Your session ended. Enter the access code again.');
+    throw new ApiError('Your session ended. Enter the access code again.', { status: 401 });
+  }
+  if (!response.ok) throw await responseError(response);
+  return response.json();
+}
+
+function applyEngineStatus() {
+  const diag = state.diagnostics;
+  const online = state.voiceboxOnline === true;
+  const banner = $('engineBanner');
+  if (online && diag?.ok) {
+    setEnginePill('ok', 'Voicebox ready');
+    banner.hidden = true;
+    return;
+  }
+  if (online) {
+    setEnginePill('warn', 'Needs attention');
+    const first = ['models', 'tts', 'rendering']
+      .map((key) => diag?.checks?.[key])
+      .find((check) => check && !check.ok);
+    $('engineBannerTitle').textContent = 'Voicebox needs setup.';
+    $('engineBannerText').textContent = first?.detail || 'Open connection details to see what to fix.';
+    banner.hidden = false;
+    return;
+  }
+  setEnginePill('bad', 'Voicebox offline');
+  $('engineBannerTitle').textContent = 'Voicebox is not connected.';
+  $('engineBannerText').textContent =
+    state.diagnostics?.checks?.backend?.detail ||
+    state.diagnosticsError ||
+    'Start Voicebox on the laptop, check Tailscale, then try again.';
+  banner.hidden = false;
+}
+
+async function refreshEngine() {
+  if (state.diagnosticsBusy) return;
+  setEnginePill('checking', 'Checking');
+  state.diagnosticsBusy = true;
+  syncDiagnosticsUi();
+  try {
+    const data = await fetchDiagnostics();
+    state.diagnostics = data;
+    state.diagnosticsError = '';
+    state.voiceboxOnline = Boolean(data?.checks?.backend?.ok && data?.checks?.engine?.ok);
+  } catch (err) {
+    if (err?.status === 401) return;
+    state.diagnostics = null;
+    state.diagnosticsError = err?.message || 'Narrator could not check the Voicebox connection.';
+    state.voiceboxOnline = false;
+  } finally {
+    state.diagnosticsBusy = false;
+    syncDiagnosticsUi();
+  }
+  applyEngineStatus();
+  if (state.voiceboxOnline) {
+    await loadProfiles();
+  } else {
+    state.profiles = [];
+    state.voiceId = '';
+    voiceSelectEmpty(state.diagnostics ? 'Connect Voicebox to load your voices' : 'Narrator could not check Voicebox');
+  }
+  updateStartButton();
+}
+
+/* ---------- Connection diagnostics ---------- */
+
+const DIAGNOSTIC_ROWS = [
+  ['backend', 'Backend reachable'],
+  ['engine', 'Voicebox engine available'],
+  ['models', 'Models available'],
+  ['tts', 'TTS generation available'],
+  ['rendering', 'Rendering status'],
+];
+
+function renderDiagnostics() {
+  const list = $('diagList');
+  if (!list) return;
+  list.innerHTML = '';
+  const diag = state.diagnostics;
+  const config = diag?.config;
+  $('backendBox').hidden = !config;
+  if (config) {
+    $('backendForm').hidden = !config.editable;
+    $('backendPinned').hidden = Boolean(config.editable);
+  }
+
+  if (diag?.checks) {
+    for (const [key, fallbackLabel] of DIAGNOSTIC_ROWS) {
+      const check = diag.checks[key];
+      if (!check) continue;
+      const kind = check.ok ? 'ready' : check.state === 'unknown' ? 'unknown' : 'failed';
+      const row = document.createElement('li');
+      row.className = `diag-item diag-${kind}${state.diagnosticsBusy ? ' diag-busy' : ''}`;
+
+      const dot = document.createElement('span');
+      dot.className = 'diag-dot';
+      dot.setAttribute('aria-hidden', 'true');
+
+      const text = document.createElement('div');
+      text.className = 'diag-text';
+      const title = document.createElement('strong');
+      title.textContent = check.label || fallbackLabel;
+      const detail = document.createElement('small');
+      detail.textContent = check.detail || '';
+      text.appendChild(title);
+      text.appendChild(detail);
+
+      const badge = document.createElement('span');
+      badge.className = 'diag-state';
+      badge.textContent = kind === 'ready' ? 'Ready' : kind === 'failed' ? 'Not ready' : 'Unknown';
+
+      row.appendChild(dot);
+      row.appendChild(text);
+      row.appendChild(badge);
+      list.appendChild(row);
+    }
+  }
+
+  const summary = $('diagSummary');
+  if (state.diagnosticsBusy) {
+    summary.textContent = 'Checking Voicebox…';
+  } else if (!diag) {
+    summary.textContent = state.diagnosticsError || 'No connection result yet. Press “Check again”.';
+  } else if (diag.ok) {
+    summary.textContent = 'All five checks pass. Your video and voice stay on the laptop.';
+  } else if (diag.checks?.backend && !diag.checks.backend.ok) {
+    summary.textContent = 'Voicebox is not connected. Check that Voicebox is running on the laptop and Tailscale is connected, then press “Check again”.';
+  } else {
+    summary.textContent = 'Some checks need attention. Fix them in Voicebox on the laptop, then press “Check again”.';
+  }
+}
+
+function syncDiagnosticsUi() {
+  setButtonBusy($('checkConnectionBtn'), state.diagnosticsBusy, 'Checking…');
+  $('retryEngineBtn').disabled = state.diagnosticsBusy;
+  renderDiagnostics();
+}
+
+function openConnectionDialog() {
+  const dialog = $('connectionDialog');
+  if (!dialog) return;
+  clearBackendError();
+  renderDiagnostics();
+  if (typeof dialog.showModal === 'function') {
+    if (!dialog.open) dialog.showModal();
+  } else {
+    dialog.setAttribute('open', '');
+  }
+  refreshEngine();
+}
+
+function closeConnectionDialog() {
+  const dialog = $('connectionDialog');
+  if (!dialog) return;
+  if (typeof dialog.close === 'function' && dialog.open) dialog.close();
+  else dialog.removeAttribute('open');
+}
+
+function clearBackendError() {
+  const error = $('backendError');
+  if (!error) return;
+  error.hidden = true;
+  error.textContent = '';
+}
+
+function showBackendError(message) {
+  const error = $('backendError');
+  error.textContent = message;
+  error.hidden = false;
+}
+
+async function onBackendSubmit(event) {
+  event.preventDefault();
+  if (state.diagnosticsBusy) return;
+  clearBackendError();
+  const input = $('backendUrl');
+  const url = input.value.trim();
+  if (!url) {
+    showBackendError('Enter the Voicebox address first.');
+    input.focus();
+    return;
+  }
+  state.diagnosticsBusy = true;
+  setButtonBusy($('saveBackendBtn'), true, 'Saving…');
+  syncDiagnosticsUi();
+  try {
+    let response;
+    try {
+      response = await fetch('/api/settings/voicebox', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ url, lang: $('languageSelect').value || state.language }),
+        signal: timeoutSignal(30000),
+      });
+    } catch (err) {
+      if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
+        throw new ApiError('Narrator took too long to save the address. Try again.', { status: 0, code: 'timeout' });
+      }
+      throw new ApiError('Narrator could not reach its server. Check Tailscale and the Narrator terminal, then try again.', {
+        status: 0,
+      });
+    }
     if (response.status === 401) {
       showLogin('Your session ended. Enter the access code again.');
       return;
     }
-    if (!response.ok) throw new Error('Health check failed');
+    if (!response.ok) throw await responseError(response);
     const data = await response.json();
-    state.voiceboxOnline = Boolean(data.voicebox);
-  } catch {
-    state.voiceboxOnline = false;
+    state.diagnostics = data.diagnostics || null;
+    state.diagnosticsError = state.diagnostics ? '' : 'Narrator saved the address but could not check the connection.';
+    state.voiceboxOnline = Boolean(state.diagnostics?.checks?.backend?.ok && state.diagnostics?.checks?.engine?.ok);
+    input.value = '';
+    if (state.voiceboxOnline) {
+      await loadProfiles();
+    } else {
+      state.profiles = [];
+      state.voiceId = '';
+      voiceSelectEmpty('Connect Voicebox to load your voices');
+    }
+    showToast('Voicebox address saved. Check the results.');
+  } catch (err) {
+    if (err?.status === 401) return;
+    showBackendError(err?.message || 'Could not save the Voicebox address.');
   } finally {
-    if (button) button.disabled = false;
+    state.diagnosticsBusy = false;
+    setButtonBusy($('saveBackendBtn'), false);
+    syncDiagnosticsUi();
+    applyEngineStatus();
+    updateStartButton();
   }
-
-  const online = state.voiceboxOnline === true;
-  setEnginePill(online ? 'ok' : 'bad', online ? 'Voicebox connected' : 'Voicebox offline');
-  $('engineBanner').hidden = online;
-  if (!online) {
-    $('engineBannerText').textContent =
-      'Start the Voicebox app on this computer (or its Docker server), then retry. Narrator uses its local API on port 17493.';
-  }
-  if (online) await loadProfiles();
-  else {
-    state.profiles = [];
-    state.voiceId = '';
-    voiceSelectEmpty('Start Voicebox to load your voices');
-  }
-  updateStartButton();
 }
 
 /* ---------- Voices ---------- */
@@ -742,16 +1011,23 @@ async function onVoiceSubmit(event) {
       setButtonBusy(button, true, 'Transcribing sample…');
       const transcription = new FormData();
       transcription.append('file', file, file.name || 'voice-sample.webm');
-      transcription.append('model', 'base');
+      const whisperModel = preferredWhisperModel();
+      if (whisperModel) transcription.append('model', whisperModel);
       transcription.append('language', $('voiceLanguage').value);
+      let result;
       try {
-        const result = await vbJson('/transcribe', { method: 'POST', body: transcription });
-        reference = String(result?.text || '').trim();
+        result = await vbJson('/transcribe', { method: 'POST', body: transcription, timeoutMs: 0 });
       } catch (err) {
         throw new ApiError(
           `Voicebox could not transcribe the sample automatically. ${err?.message || ''} Type what you said in the sample box, then try again.`.trim(),
         );
       }
+      if (result?.detail?.downloading || result?.downloading) {
+        throw new ApiError(
+          'Voicebox is downloading a speech model for transcription. Wait for it to finish in Voicebox, or type what you said in the sample box and try again.',
+        );
+      }
+      reference = String(result?.text || '').trim();
       if (!reference) {
         throw new ApiError('Voicebox did not hear words in that sample. Type what you said, or record a clearer sample.');
       }
@@ -762,7 +1038,7 @@ async function onVoiceSubmit(event) {
     const form = new FormData();
     form.append('file', file, file.name || 'voice-sample.webm');
     form.append('reference_text', reference.slice(0, 1000));
-    await vbJson(`/profiles/${encodeURIComponent(profile.id)}/samples`, { method: 'POST', body: form });
+    await vbJson(`/profiles/${encodeURIComponent(profile.id)}/samples`, { method: 'POST', body: form, timeoutMs: 0 });
 
     await loadProfiles();
     if (state.profiles.some((item) => item.id === profile.id)) {
@@ -776,7 +1052,7 @@ async function onVoiceSubmit(event) {
     showToast(`“${name}” is ready in your voices.`);
   } catch (err) {
     if (profile?.id) {
-      vbFetch(`/profiles/${encodeURIComponent(profile.id)}`, { method: 'DELETE' }).catch(() => {});
+      vbFetch(`/profiles/${encodeURIComponent(profile.id)}`, { method: 'DELETE', timeoutMs: 10000 }).catch(() => {});
     }
     showVoiceFormError(err?.message || 'Could not add this voice.');
   } finally {
@@ -949,12 +1225,12 @@ function showError(err) {
 
   if (code === 'model_missing' || text.includes("isn't downloaded") || text.includes('no voice engine')) {
     title = 'A voice model is missing';
-    helpTitle = 'Fix it in Voicebox:';
+    helpTitle = 'Fix it in Voicebox on the laptop:';
     helpItems = [
-      'Open Voicebox on this computer and go to Models.',
+      'Open Voicebox and go to Models.',
       'Download one voice model: Chatterbox (many languages) or Qwen3-TTS 1.7B.',
       'For transcription, make sure Whisper base or turbo is downloaded.',
-      'Come back here and press “Try again”.',
+      'Come back here, press Connection details → Check again, then try again.',
     ];
   } else if (code === 'engine_language' || text.includes("can't speak")) {
     title = 'This voice cannot speak that language';
@@ -965,11 +1241,19 @@ function showError(err) {
     ];
   } else if (err?.status === 502) {
     title = 'Voicebox is not answering';
-    helpTitle = 'Start the engine:';
+    helpTitle = 'Check the connection:';
     helpItems = [
-      'Open the Voicebox app on this computer.',
-      'Wait until its local server is ready.',
+      'Open the Voicebox app on the laptop and wait until it is ready.',
+      'Make sure Tailscale is connected on the phone and the laptop.',
       'Press “Check again” above, then try again.',
+    ];
+  } else if (err?.status === 504 || code === 'voicebox_timeout' || code === 'timeout') {
+    title = 'Voicebox took too long to answer';
+    helpTitle = 'Try this:';
+    helpItems = [
+      'Keep the laptop awake and connected to power.',
+      'Check that Tailscale is connected on both devices.',
+      'Press Connection details → Check again, then try again.',
     ];
   } else if (text.includes('ffmpeg')) {
     title = 'The video needs a media tool';
@@ -1066,7 +1350,8 @@ async function startNarration() {
     return;
   }
   if (state.voiceboxOnline === false) {
-    showToast('Start Voicebox, then press Check again.');
+    openConnectionDialog();
+    showToast('Connect Voicebox first. Check the results, then try again.');
     return;
   }
 
@@ -1106,7 +1391,7 @@ async function startNarration() {
     const form = new FormData();
     form.append('file', file, file.name);
     form.append('payload', JSON.stringify(payload));
-    const created = await vbJson('/dub/projects', { method: 'POST', body: form });
+    const created = await vbJson('/dub/projects', { method: 'POST', body: form, timeoutMs: 0 });
     if (!created?.project?.id || !created?.job?.id) throw new ApiError('Voicebox did not return a project for this video.');
     state.projectId = created.project.id;
     state.activeJobId = created.job.id;
@@ -1285,7 +1570,7 @@ async function generateNarration() {
     });
     await vbJson(
       `/dub/projects/${encodeURIComponent(state.projectId)}/lines`,
-      jsonRequest('PATCH', { language: state.language, edits }),
+      JSON.stringify ? jsonRequest('PATCH', { language: state.language, edits }) : null,
     );
     if (state.cancelled) throw new CancelledError();
 
@@ -1399,6 +1684,20 @@ function bindEvents() {
   $('loginForm').addEventListener('submit', onLoginSubmit);
   $('logoutBtn').addEventListener('click', onLogout);
   $('retryEngineBtn').addEventListener('click', refreshEngine);
+  $('enginePill').addEventListener('click', openConnectionDialog);
+  $('diagnosticsBtn').addEventListener('click', openConnectionDialog);
+  $('errorConnectBtn').addEventListener('click', openConnectionDialog);
+  $('closeConnectionDialog').addEventListener('click', closeConnectionDialog);
+  $('doneConnectionBtn').addEventListener('click', closeConnectionDialog);
+  $('checkConnectionBtn').addEventListener('click', refreshEngine);
+  $('backendForm').addEventListener('submit', onBackendSubmit);
+  $('connectionDialog').addEventListener('click', (event) => {
+    if (event.target === $('connectionDialog')) closeConnectionDialog();
+  });
+  $('connectionDialog').addEventListener('cancel', (event) => {
+    event.preventDefault();
+    closeConnectionDialog();
+  });
 
   $('voiceSelect').addEventListener('change', onVoiceChange);
   $('addVoiceBtn').addEventListener('click', openVoiceDialog);
@@ -1440,6 +1739,7 @@ function bindEvents() {
   $('languageSelect').addEventListener('change', () => {
     state.language = $('languageSelect').value;
     localStorage.setItem(LS_LANGUAGE, state.language);
+    if ($('connectionDialog')?.open) refreshEngine();
   });
   $('keepOriginal').addEventListener('change', () => {
     $('voiceOnlyNote').hidden = $('keepOriginal').checked;
