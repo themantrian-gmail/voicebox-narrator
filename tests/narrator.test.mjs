@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import http from 'node:http';
 import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startMockVoicebox } from './helpers/mock-voicebox.mjs';
@@ -20,16 +23,20 @@ function freePort() {
   });
 }
 
-function startNarrator({ port, voiceboxUrl }) {
+function startNarrator({ port, voiceboxUrl, env = {}, configDir } = {}) {
+  const configPath = configDir || fs.mkdtempSync(path.join(os.tmpdir(), 'narrator-test-'));
+  const childEnv = {
+    ...process.env,
+    PORT: String(port),
+    HOST: '127.0.0.1',
+    ACCESS_CODE,
+    NARRATOR_CONFIG_DIR: configPath,
+    ...env,
+  };
+  if (voiceboxUrl !== undefined) childEnv.VOICEBOX_URL = voiceboxUrl;
   const child = spawn(process.execPath, ['server.mjs'], {
     cwd: ROOT,
-    env: {
-      ...process.env,
-      PORT: String(port),
-      HOST: '127.0.0.1',
-      VOICEBOX_URL: voiceboxUrl,
-      ACCESS_CODE,
-    },
+    env: childEnv,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let output = '';
@@ -53,7 +60,21 @@ function startNarrator({ port, voiceboxUrl }) {
       reject(new Error(`Narrator exited with ${code}:\n${output}`));
     });
   });
-  return { child, ready, getOutput: () => output };
+  return { child, ready, configDir: configPath, getOutput: () => output };
+}
+
+async function login(base, code = ACCESS_CODE) {
+  const response = await fetch(`${base}/api/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ code }),
+  });
+  assert.equal(response.status, 200);
+  return (response.headers.getSetCookie?.()[0] || response.headers.get('set-cookie') || '').split(';')[0];
+}
+
+function removeConfigDir(configDir) {
+  fs.rmSync(configDir, { recursive: true, force: true });
 }
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -86,7 +107,7 @@ test('Narrator local server: gate, proxy, voice sample, full video workflow', as
     });
 
     await t.test('private APIs reject a signed-out caller', async () => {
-      for (const pathname of ['/api/health', '/api/vb/profiles']) {
+      for (const pathname of ['/api/health', '/api/diagnostics', '/api/vb/profiles']) {
         const response = await api(pathname);
         assert.equal(response.status, 401, pathname);
       }
@@ -119,6 +140,32 @@ test('Narrator local server: gate, proxy, voice sample, full video workflow', as
       const response = await api('/api/health');
       assert.equal(response.status, 200);
       assert.deepEqual(await response.json(), { ok: true, voicebox: true });
+    });
+
+    await t.test('diagnostics checks real readiness endpoints and hides the backend address', async () => {
+      const response = await api('/api/diagnostics?lang=en');
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('cache-control'), 'no-store');
+      const text = await response.text();
+      const diag = JSON.parse(text);
+      assert.equal(diag.ok, true);
+      for (const key of ['backend', 'engine', 'models', 'tts', 'rendering']) {
+        assert.equal(diag.checks[key].ok, true, key);
+        assert.equal(diag.checks[key].state, 'ready', key);
+      }
+      assert.deepEqual(diag.config, { source: 'env', editable: false });
+      assert.ok(!text.includes(mock.url));
+      assert.ok(!text.includes(`:${mock.port}`));
+
+      const pinned = await api('/api/settings/voicebox', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ url: 'http://100.64.1.20:17493' }),
+      });
+      assert.equal(pinned.status, 409);
+      const pinnedBody = await pinned.json();
+      assert.match(pinnedBody.error, /VOICEBOX_URL/);
+      assert.ok(!JSON.stringify(pinnedBody).includes('100.64.1.20'));
     });
 
     await t.test('voices are listed through the local proxy', async () => {
@@ -280,6 +327,7 @@ test('Narrator local server: gate, proxy, voice sample, full video workflow', as
   } finally {
     narrator.child.kill('SIGTERM');
     await new Promise((resolve) => mock.server.close(resolve));
+    removeConfigDir(narrator.configDir);
   }
 });
 
@@ -303,7 +351,111 @@ test('Narrator reports a clear error when Voicebox is down', async (t) => {
     assert.equal(proxied.status, 502);
     const body = await proxied.json();
     assert.match(body.error, /Voicebox is not reachable/);
+    assert.ok(!JSON.stringify(body).includes(`127.0.0.1:${deadPort}`));
+
+    const diag = await (await fetch(`${base}/api/diagnostics`, { headers: { cookie } })).json();
+    assert.equal(diag.checks.backend.ok, false);
+    assert.equal(diag.checks.engine.state, 'unknown');
+    assert.match(diag.checks.backend.detail, /refused the connection|not reachable/);
+    assert.ok(!JSON.stringify(diag).includes(`127.0.0.1:${deadPort}`));
   } finally {
     narrator.child.kill('SIGTERM');
+    removeConfigDir(narrator.configDir);
+  }
+});
+
+test('Narrator returns 504 when Voicebox accepts a request but never answers', async () => {
+  const hanging = http.createServer(() => {
+    // Never answer.
+  });
+  await new Promise((resolve) => hanging.listen(0, '127.0.0.1', resolve));
+  const voiceboxPort = hanging.address().port;
+  const port = await freePort();
+  const narrator = startNarrator({
+    port,
+    voiceboxUrl: `http://127.0.0.1:${voiceboxPort}`,
+    env: { VOICEBOX_RESPONSE_TIMEOUT_MS: '150' },
+  });
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    await narrator.ready;
+    const cookie = await login(base);
+    const started = Date.now();
+    const response = await fetch(`${base}/api/vb/profiles`, { headers: { cookie } });
+    const elapsed = Date.now() - started;
+    assert.equal(response.status, 504);
+    assert.ok(elapsed < 2500, `proxy timeout took too long: ${elapsed} ms`);
+    const body = await response.json();
+    assert.equal(body.code, 'voicebox_timeout');
+    assert.match(body.error, /did not answer in time/);
+    assert.ok(!JSON.stringify(body).includes(`127.0.0.1:${voiceboxPort}`));
+  } finally {
+    narrator.child.kill('SIGTERM');
+    hanging.closeAllConnections?.();
+    await new Promise((resolve) => hanging.close(resolve));
+    removeConfigDir(narrator.configDir);
+  }
+});
+
+test('a saved backend address can be changed from the studio without reaching the browser', async () => {
+  const mock = await startMockVoicebox();
+  const deadPort = await freePort();
+  const port = await freePort();
+  const configDir = fs.mkdtempSync(path.join(os.tmpdir(), 'narrator-test-'));
+  fs.writeFileSync(path.join(configDir, 'config.json'), JSON.stringify({ voiceboxUrl: mock.url }));
+  const narrator = startNarrator({ port, env: { VOICEBOX_URL: '' }, configDir });
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    await narrator.ready;
+    const cookie = await login(base);
+    const api = (pathname, options = {}) =>
+      fetch(`${base}${pathname}`, { ...options, headers: { ...(options.headers || {}), cookie } });
+
+    const before = await (await api('/api/diagnostics?lang=en')).json();
+    assert.equal(before.ok, true);
+    assert.deepEqual(before.config, { source: 'file', editable: true });
+
+    const deadUrl = `http://127.0.0.1:${deadPort}`;
+    const changed = await api('/api/settings/voicebox', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ url: deadUrl, lang: 'en' }),
+    });
+    assert.equal(changed.status, 200);
+    const changedText = await changed.text();
+    assert.ok(!changedText.includes(deadUrl));
+    assert.ok(!changedText.includes(mock.url));
+    const changedBody = JSON.parse(changedText);
+    assert.equal(changedBody.saved, true);
+    assert.equal(changedBody.diagnostics.checks.backend.ok, false);
+    assert.equal(changedBody.diagnostics.config.source, 'file');
+    const stored = JSON.parse(fs.readFileSync(path.join(configDir, 'config.json'), 'utf8'));
+    assert.equal(stored.voiceboxUrl, deadUrl);
+    if (process.platform !== 'win32') {
+      assert.equal(fs.statSync(path.join(configDir, 'config.json')).mode & 0o777, 0o600);
+    }
+
+    const bad = await api('/api/settings/voicebox', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ url: 'http://user:secret@127.0.0.1:17493' }),
+    });
+    assert.equal(bad.status, 400);
+    const badText = await bad.text();
+    assert.ok(!badText.includes('secret'));
+
+    const restored = await api('/api/settings/voicebox', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ url: mock.url, lang: 'en' }),
+    });
+    assert.equal(restored.status, 200);
+    const restoredBody = await restored.json();
+    assert.equal(restoredBody.diagnostics.ok, true);
+    assert.equal(restoredBody.diagnostics.config.source, 'file');
+  } finally {
+    narrator.child.kill('SIGTERM');
+    await new Promise((resolve) => mock.server.close(resolve));
+    removeConfigDir(configDir);
   }
 });
