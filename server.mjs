@@ -2,9 +2,10 @@
 /**
  * Voicebox Narrator - local server.
  *
- * Serves the Narrator web app and forwards its API calls to a Voicebox server
- * on the same machine (default http://127.0.0.1:17493). No build step and no
- * dependencies are needed for local use.
+ * Serves the Narrator web app and forwards its API calls to the Voicebox
+ * backend. By default Voicebox runs on the same computer
+ * (http://127.0.0.1:17493). Configure another address with VOICEBOX_URL or
+ * with the connection dialog in the studio. The address stays on this server.
  */
 import http from 'node:http';
 import fs from 'node:fs';
@@ -13,16 +14,31 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
+import { checkVoicebox, createBackendConfig, runDiagnostics } from './lib/voicebox.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
-const CONFIG_DIR = path.join(ROOT, '.narrator');
+const CONFIG_DIR = process.env.NARRATOR_CONFIG_DIR
+  ? path.resolve(process.env.NARRATOR_CONFIG_DIR)
+  : path.join(ROOT, '.narrator');
 const PORT = Number(process.env.PORT || 8787);
 const HOST = process.env.HOST || '0.0.0.0';
-const VOICEBOX_URL = (process.env.VOICEBOX_URL || 'http://127.0.0.1:17493').replace(/\/+$/, '');
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const LOGIN_WINDOW_MS = 60 * 1000;
 const LOGIN_MAX_FAILURES = 10;
+
+function positiveMs(raw, fallback) {
+  const value = Number(raw);
+  return Number.isFinite(value) && value > 0 ? value : fallback;
+}
+
+const backend = createBackendConfig({ configDir: CONFIG_DIR, env: process.env });
+
+// Time allowed for Voicebox to start answering. Uploads get much longer than
+// small API calls. Downloads have no total limit, only an idle watchdog.
+const RESPONSE_TIMEOUT_MS = positiveMs(process.env.VOICEBOX_RESPONSE_TIMEOUT_MS, 60_000);
+const UPLOAD_TIMEOUT_MS = positiveMs(process.env.VOICEBOX_UPLOAD_TIMEOUT_MS, 30 * 60_000);
+const STREAM_IDLE_TIMEOUT_MS = positiveMs(process.env.VOICEBOX_STREAM_IDLE_TIMEOUT_MS, 120_000);
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -227,7 +243,7 @@ async function proxyToVoicebox(req, res, vbPath) {
   let vbBase;
   let target;
   try {
-    vbBase = new URL(`${VOICEBOX_URL}/`);
+    vbBase = new URL(`${backend.getUrl()}/`);
     // A path that starts with "//" or a scheme could escape the configured origin.
     if (vbPath.startsWith('//') || /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(vbPath)) {
       json(res, 400, { error: 'Invalid Voicebox path.' });
@@ -243,8 +259,10 @@ async function proxyToVoicebox(req, res, vbPath) {
     return;
   }
 
-  const wantsInline = target.pathname.startsWith('/dub/exports/') && target.pathname.endsWith('/file')
-    && target.searchParams.get('inline') === '1';
+  const wantsInline =
+    target.pathname.startsWith('/dub/exports/') &&
+    target.pathname.endsWith('/file') &&
+    target.searchParams.get('inline') === '1';
 
   const headers = {
     accept: req.headers.accept || '*/*',
@@ -255,32 +273,59 @@ async function proxyToVoicebox(req, res, vbPath) {
     if (req.headers[name]) headers[name] = req.headers[name];
   }
 
+  const method = req.method || 'GET';
+  const hasBody = !['GET', 'HEAD'].includes(method);
+  const contentType = String(req.headers['content-type'] || '');
+  const contentLength = Number(req.headers['content-length'] || 0);
+  const isUpload = hasBody && (contentType.startsWith('multipart/form-data') || contentLength > 1_000_000);
+  const headerTimeoutMs = isUpload ? UPLOAD_TIMEOUT_MS : RESPONSE_TIMEOUT_MS;
+
   const controller = new AbortController();
-  const abort = () => controller.abort();
+  let timedOut = false;
+  let responseFinished = false;
+  const abort = () => {
+    if (!responseFinished) controller.abort();
+  };
   req.on('aborted', abort);
-  res.on('close', () => {
-    if (!res.writableFinished) abort();
-  });
+  res.on('close', abort);
+
+  const headerTimer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, headerTimeoutMs);
 
   let upstream;
   try {
-    const hasBody = !['GET', 'HEAD'].includes(req.method || 'GET');
     upstream = await fetch(target, {
-      method: req.method,
+      method,
       headers,
       body: hasBody ? Readable.toWeb(req) : undefined,
       duplex: hasBody ? 'half' : undefined,
       redirect: 'manual',
       signal: controller.signal,
     });
-  } catch (err) {
-    if (controller.signal.aborted) return;
+  } catch {
+    clearTimeout(headerTimer);
+    if (res.destroyed || res.writableEnded) return;
+    if (controller.signal.aborted) {
+      if (timedOut) {
+        json(res, 504, {
+          error: isUpload
+            ? 'Voicebox did not finish receiving the upload in time. Check that the laptop is awake and Tailscale is connected, then try again.'
+            : 'Voicebox did not answer in time. Check that the laptop is awake, Voicebox is running, and Tailscale is connected, then try again.',
+          code: 'voicebox_timeout',
+        });
+      }
+      return;
+    }
     json(res, 502, {
-      error: `Voicebox is not reachable at ${VOICEBOX_URL}. Start Voicebox, then try again.`,
-      detail: String(err?.message || err),
+      error:
+        'Voicebox is not reachable at its configured address. Check that Voicebox is running on the laptop and Tailscale is connected, then try again.',
+      code: 'voicebox_unreachable',
     });
     return;
   }
+  clearTimeout(headerTimer);
 
   const responseHeaders = {};
   upstream.headers.forEach((value, key) => {
@@ -292,22 +337,77 @@ async function proxyToVoicebox(req, res, vbPath) {
     responseHeaders['content-disposition'] = 'inline';
   }
   res.writeHead(upstream.status, responseHeaders);
-  if (!upstream.body || req.method === 'HEAD') {
+
+  if (!upstream.body || method === 'HEAD') {
+    responseFinished = true;
     res.end();
     return;
   }
+
+  // Stream the body with backpressure. There is no total time limit (a long MP4
+  // can download on a slow phone link), but a stalled upstream is cut off.
   const stream = Readable.fromWeb(upstream.body);
-  stream.on('error', () => res.destroy());
-  stream.pipe(res);
+  let idleTimer = null;
+  const clearIdle = () => {
+    if (idleTimer) {
+      clearTimeout(idleTimer);
+      idleTimer = null;
+    }
+  };
+  const armIdle = () => {
+    clearIdle();
+    idleTimer = setTimeout(() => {
+      controller.abort();
+      if (!res.destroyed) res.destroy();
+    }, STREAM_IDLE_TIMEOUT_MS);
+  };
+
+  try {
+    armIdle();
+    for await (const chunk of stream) {
+      if (res.destroyed) {
+        controller.abort();
+        break;
+      }
+      armIdle();
+      if (!res.write(chunk)) {
+        clearIdle();
+        await new Promise((resolve) => {
+          const done = () => {
+            res.off('drain', done);
+            res.off('close', done);
+            resolve();
+          };
+          res.once('drain', done);
+          res.once('close', done);
+        });
+        if (res.destroyed) {
+          controller.abort();
+          break;
+        }
+      }
+    }
+    clearIdle();
+    if (!res.writableEnded && !res.destroyed) res.end();
+  } catch {
+    clearIdle();
+    if (!res.destroyed) res.destroy();
+  } finally {
+    clearIdle();
+    responseFinished = true;
+  }
 }
 
-async function checkVoicebox() {
-  try {
-    const res = await fetch(`${VOICEBOX_URL}/health`, { signal: AbortSignal.timeout(2500) });
-    return res.ok;
-  } catch {
-    return false;
-  }
+function parseLanguage(raw) {
+  const value = String(raw || '').trim();
+  return /^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})?$/.test(value) ? value : 'en';
+}
+
+async function diagnosticsResponse(language) {
+  const result = await runDiagnostics(backend.getUrl(), { language });
+  // Config info says only how the address is set. The address itself stays here.
+  result.config = backend.getInfo();
+  return result;
 }
 
 async function handleApi(req, res, url) {
@@ -357,8 +457,40 @@ async function handleApi(req, res, url) {
   }
 
   if (pathname === '/api/health' && req.method === 'GET') {
-    const reachable = await checkVoicebox();
+    const reachable = await checkVoicebox(backend.getUrl());
     json(res, 200, { ok: true, voicebox: reachable });
+    return true;
+  }
+
+  if (pathname === '/api/diagnostics' && req.method === 'GET') {
+    json(res, 200, await diagnosticsResponse(parseLanguage(url.searchParams.get('lang'))));
+    return true;
+  }
+
+  if (pathname === '/api/settings/voicebox' && req.method === 'POST') {
+    let body;
+    try {
+      body = await readJsonBody(req);
+    } catch {
+      json(res, 400, { error: 'Send the Voicebox address as JSON.' });
+      return true;
+    }
+    try {
+      backend.setUrl(body.url);
+    } catch (err) {
+      if (err?.code === 'voicebox_url_pinned') {
+        json(res, 409, { error: err.message, code: err.code });
+      } else if (err?.code && !String(err.code).startsWith('voicebox_')) {
+        console.error('[narrator] could not save Voicebox address:', err?.code);
+        json(res, 500, { error: 'Could not save the Voicebox address on the Narrator server.' });
+      } else {
+        json(res, 400, { error: err?.message || 'Enter a valid Voicebox address.', code: 'voicebox_bad_url' });
+      }
+      return true;
+    }
+    const language = parseLanguage(body.lang || url.searchParams.get('lang'));
+    console.log('[narrator] Voicebox address updated.');
+    json(res, 200, { saved: true, diagnostics: await diagnosticsResponse(language) });
     return true;
   }
 
@@ -384,6 +516,10 @@ function lanAddresses() {
   return out;
 }
 
+function isTailscaleIp(ip) {
+  return /^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\./.test(ip);
+}
+
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url || '/', 'http://narrator.local');
@@ -407,14 +543,21 @@ server.headersTimeout = 65_000;
 server.keepAliveTimeout = 65_000;
 
 server.listen(PORT, HOST, () => {
-  const lan = lanAddresses();
+  const all = lanAddresses();
+  const tailnet = all.filter(isTailscaleIp);
+  const lan = all.filter((ip) => !isTailscaleIp(ip));
+  const exposed = HOST === '0.0.0.0' || HOST === '::';
   console.log('');
   console.log('  Voicebox Narrator is running.');
   console.log(`  On this computer:  http://localhost:${PORT}`);
-  if (lan.length) {
+  if (exposed && lan.length) {
     for (const ip of lan) console.log(`  On your phone:     http://${ip}:${PORT}  (same Wi-Fi)`);
   }
-  console.log(`  Voicebox engine:   ${VOICEBOX_URL}`);
+  if (exposed && tailnet.length) {
+    for (const ip of tailnet) console.log(`  On Tailscale:      http://${ip}:${PORT}  (private network)`);
+  }
+  console.log(`  Phone with HTTPS:  run "tailscale serve --bg ${PORT}" on this laptop, then open the https://…ts.net link it prints.`);
+  console.log(`  Voicebox engine:   ${backend.getUrl()}  (${backend.getInfo().source === 'env' ? 'VOICEBOX_URL' : backend.getInfo().source === 'file' ? 'saved setting' : 'default'})`);
   console.log('');
   if (process.env.ACCESS_CODE) {
     console.log('  Access code:       set with ACCESS_CODE');
