@@ -45,7 +45,7 @@
           <span class="brand-text">Narrator <small>for Voicebox</small></span>
         </a>
         <div class="topbar-actions">
-          <span id="enginePill" class="status-pill status-checking"><i></i><span id="engineText">Connecting</span></span>
+          <button id="enginePill" class="status-pill status-checking" type="button" aria-haspopup="dialog" title="Check Voicebox connection"><i></i><span id="engineText">Checking</span></button>
           <button id="logoutBtn" class="btn btn-quiet btn-small" type="button">Lock</button>
         </div>
       </header>
@@ -66,10 +66,13 @@
 
         <div id="engineBanner" class="banner" role="alert" hidden>
           <div>
-            <strong>Voicebox is not answering.</strong>
-            <span id="engineBannerText">Start the Voicebox app on this computer (or its Docker server), then retry.</span>
+            <strong id="engineBannerTitle">Voicebox is not connected.</strong>
+            <span id="engineBannerText">Start Voicebox on the laptop and check Tailscale, then try again.</span>
           </div>
-          <button id="retryEngineBtn" class="btn btn-small" type="button">Check again</button>
+          <div class="banner-actions">
+            <button id="diagnosticsBtn" class="btn btn-small" type="button">Connection details</button>
+            <button id="retryEngineBtn" class="btn btn-small" type="button">Check again</button>
+          </div>
         </div>
 
         <div class="studio-grid">
@@ -225,7 +228,7 @@
                 <div class="error-actions">
                   <button id="retryBtn" class="btn btn-primary" type="button">Try again</button>
                   <button id="errorBackBtn" class="btn" type="button" hidden>Back to script</button>
-                  <a class="btn" href="http://127.0.0.1:17493" target="_blank" rel="noreferrer">Open Voicebox</a>
+                  <button id="errorConnectBtn" class="btn" type="button">Connection details</button>
                 </div>
                 <p class="hint">If a voice model is missing: open Voicebox → Models, download one voice model (Chatterbox or Qwen3-TTS), then come back.</p>
               </div>
@@ -344,6 +347,43 @@
           </button>
         </div>
       </form>
+    </dialog>
+
+    <!-- Voicebox connection dialog -->
+    <dialog id="connectionDialog" class="modal" aria-labelledby="connectionTitle">
+      <div class="modal-card">
+        <div class="modal-head">
+          <div>
+            <span class="mini-label">VOICEBOX CONNECTION</span>
+            <h2 id="connectionTitle">Check the connection</h2>
+            <p>Narrator tests Voicebox on the laptop for you. The private backend address stays on the Narrator server.</p>
+          </div>
+          <button id="closeConnectionDialog" class="icon-btn" type="button" aria-label="Close">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15"/></svg>
+          </button>
+        </div>
+
+        <ul id="diagList" class="diag-list" aria-live="polite"></ul>
+        <p id="diagSummary" class="diag-summary" role="status"></p>
+
+        <div id="backendBox" class="backend-box" hidden>
+          <form id="backendForm" novalidate>
+            <label class="field" for="backendUrl">
+              <span>Voicebox address</span>
+              <input id="backendUrl" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="http://127.0.0.1:17493" />
+            </label>
+            <p class="hint">Saved on the Narrator server, not in this page. Use a private Tailscale address if Voicebox runs on another laptop.</p>
+            <button id="saveBackendBtn" class="btn btn-small" type="submit"><span class="btn-label">Save address and test</span></button>
+          </form>
+          <p id="backendPinned" class="hint" hidden>The address is set with <code>VOICEBOX_URL</code> on the Narrator server. Change it there, then restart Narrator.</p>
+          <p id="backendError" class="field-error" role="alert" hidden></p>
+        </div>
+
+        <div class="modal-actions">
+          <button id="checkConnectionBtn" class="btn" type="button">Check again</button>
+          <button id="doneConnectionBtn" class="btn btn-primary" type="button">Done</button>
+        </div>
+      </div>
     </dialog>
 
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
