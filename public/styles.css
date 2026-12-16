@@ -467,6 +467,13 @@ a:focus-visible {
   font-size: 0.75rem;
   color: var(--muted);
   white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.18s ease, background 0.18s ease;
+}
+
+.status-pill:hover {
+  border-color: var(--line-strong);
+  background: rgba(255, 255, 255, 0.07);
 }
 
 .status-pill i {
@@ -495,6 +502,16 @@ a:focus-visible {
 .status-pill.status-bad i {
   background: #ff7f7f;
   box-shadow: 0 0 0 4px rgba(255, 120, 120, 0.12);
+}
+
+.status-pill.status-warn {
+  color: #f0d694;
+  border-color: rgba(235, 193, 92, 0.28);
+}
+
+.status-pill.status-warn i {
+  background: #e5bd58;
+  box-shadow: 0 0 0 4px rgba(229, 189, 88, 0.13);
 }
 
 .status-pill.status-checking i {
@@ -626,6 +643,18 @@ a:focus-visible {
 
 .banner span {
   color: #d6b2ad;
+}
+
+.banner > div:first-child {
+  min-width: 0;
+}
+
+.banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
 }
 
 /* ---------- Studio layout ---------- */
@@ -1763,6 +1792,131 @@ a:focus-visible {
   padding-top: 2px;
 }
 
+.diag-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.diag-item {
+  display: grid;
+  grid-template-columns: 9px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 11px;
+  padding: 13px 14px;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.diag-dot {
+  width: 9px;
+  height: 9px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: #8d8799;
+}
+
+.diag-item.diag-ready .diag-dot {
+  background: var(--ok);
+  box-shadow: 0 0 0 4px rgba(110, 231, 183, 0.12);
+}
+
+.diag-item.diag-failed .diag-dot {
+  background: #ff7f7f;
+  box-shadow: 0 0 0 4px rgba(255, 120, 120, 0.12);
+}
+
+.diag-item.diag-unknown .diag-dot {
+  background: #c6b25a;
+}
+
+.diag-item.diag-busy {
+  opacity: 0.65;
+}
+
+.diag-text {
+  min-width: 0;
+}
+
+.diag-text strong {
+  display: block;
+  font-size: 0.86rem;
+  line-height: 1.35;
+  color: #f0eaf6;
+}
+
+.diag-text small {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.diag-state {
+  margin-top: 1px;
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.diag-item.diag-ready .diag-state {
+  color: #b9e8d4;
+  border-color: rgba(110, 231, 183, 0.22);
+}
+
+.diag-item.diag-failed .diag-state {
+  color: #ffb8b8;
+  border-color: rgba(255, 120, 120, 0.25);
+}
+
+.diag-summary {
+  margin: -4px 0 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.backend-box {
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.022);
+}
+
+.backend-box form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.backend-box form .field {
+  width: 100%;
+}
+
+.backend-box .hint {
+  margin: 0;
+}
+
+.backend-box code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #f1e7da;
+  font-family: var(--mono);
+  font-size: 0.76rem;
+}
+
 /* ---------- Toast ---------- */
 
 .toast {
@@ -2019,6 +2173,15 @@ a:focus-visible {
   .status-pill {
     padding: 6px 9px;
     font-size: 0.7rem;
+  }
+
+  .banner {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .banner-actions {
+    width: 100%;
   }
 
   .btn-quiet {
