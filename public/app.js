@@ -1570,7 +1570,7 @@ async function generateNarration() {
     });
     await vbJson(
       `/dub/projects/${encodeURIComponent(state.projectId)}/lines`,
-      JSON.stringify ? jsonRequest('PATCH', { language: state.language, edits }) : null,
+      jsonRequest('PATCH', { language: state.language, edits }),
     );
     if (state.cancelled) throw new CancelledError();
 
