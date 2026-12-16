@@ -299,6 +299,16 @@
       pre .c { color: #8a8497; }
       .launch-actions { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 18px; }
       .phone-note { margin: 14px 0 0; padding: 11px 13px; border: 1px solid rgba(255, 142, 99, 0.2); border-radius: 12px; background: rgba(255, 142, 99, 0.06); color: #ffc8ab; font-size: 0.8rem; line-height: 1.55; }
+      .studio-box { margin-top: 16px; padding: 14px 15px; border: 1px solid rgba(255, 142, 99, 0.24); border-radius: 16px; background: rgba(255, 142, 99, 0.06); }
+      .studio-box label strong { display: block; font-size: 0.88rem; color: #ffe0cc; }
+      .studio-box p { margin: 4px 0 10px; color: #d9b8ad; font-size: 0.79rem; line-height: 1.55; }
+      .studio-form { display: flex; gap: 8px; flex-wrap: wrap; }
+      .studio-input { flex: 1 1 220px; min-width: 0; width: 100%; padding: 11px 13px; border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 999px; background: rgba(7, 7, 10, 0.55); color: #f6f1e7; font: inherit; font-size: 0.84rem; outline: none; }
+      .studio-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(255, 142, 99, 0.12); }
+      .studio-input::placeholder { color: #7b7588; }
+      .studio-box .btn { margin-top: 0; }
+      #studioOpen { margin-top: 10px; width: 100%; }
+      .studio-msg { margin: 8px 0 0 !important; min-height: 1.2em; color: #ffceb5 !important; font-size: 0.76rem !important; }
       .feature-list { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
       .feature-list li { padding: 11px 12px; border: 1px solid rgba(255, 255, 255, 0.065); border-radius: 13px; background: rgba(255, 255, 255, 0.022); font-size: 0.82rem; color: #d1cbdc; line-height: 1.45; }
       .feature-list li span { display: block; color: var(--accent-soft); font-size: 0.68rem; font-weight: 700; letter-spacing: 0.09em; margin-bottom: 3px; }
@@ -400,7 +410,7 @@
           <div>
             <span class="eyebrow"><i></i>PRIVATE ACCESS GRANTED</span>
             <h1>Welcome back, <em>it's your voice.</em></h1>
-            <p>This gated page is your launchpad. The Narrator editor runs on the computer with Voicebox, so your videos, voice samples, and renders never leave your machine.</p>
+            <p>This gated page is your launchpad. Voicebox and Narrator run on your Windows laptop. Tailscale brings the studio to your phone, and your videos, voice samples, and renders stay on your laptop.</p>
           </div>
           <div class="hero-art" aria-hidden="true">
             <div class="art-screen">
@@ -417,29 +427,42 @@
               <div class="card-head">
                 <span class="num">1</span>
                 <div>
-                  <h2>Start Narrator on your computer</h2>
-                  <p>One terminal, three steps. Voicebox must be running too.</p>
+                  <h2>Start Narrator on your Windows laptop</h2>
+                  <p>Voicebox, Narrator and Tailscale run on the laptop. Your phone opens the private link.</p>
                 </div>
               </div>
               <ol class="steps-list">
                 <li><b>1</b><span>Install and open <a href="https://github.com/jamiepine/voicebox" target="_blank" rel="noreferrer" style="color:#ffbe9a">Voicebox</a>. Clone your voice under <strong>Voices</strong> (use 10–20 seconds of clean speech).</span></li>
-                <li><b>2</b><span>Get this project on the same computer, then start it:</span></li>
+                <li><b>2</b><span>Install <a href="https://tailscale.com/download" target="_blank" rel="noreferrer" style="color:#ffbe9a">Tailscale</a> on the laptop and on your phone. Sign in with the same account on both.</span></li>
+                <li><b>3</b><span>Get this project on the laptop, then start Narrator:</span></li>
               </ol>
-              <pre><span class="c"># no npm install needed for the local app</span>
+              <pre><span class="c"># PowerShell or Terminal on the laptop</span>
 git clone https://github.com/themantrian-gmail/voicebox-narrator.git
 cd voicebox-narrator
 npm start</pre>
-              <ol class="steps-list" start="3" style="margin-top:12px">
-                <li><b>3</b><span>Open <code>http://localhost:8787</code> and enter the access code printed in the terminal (<code>.narrator/access-code.txt</code>).</span></li>
+              <ol class="steps-list" start="4" style="margin-top:12px">
+                <li><b>4</b><span>Open <strong>PowerShell as Administrator</strong> on the laptop and share Narrator with your private tailnet:</span></li>
               </ol>
-              <div class="launch-actions">
-                <a class="btn btn-primary" href="http://localhost:8787" target="_blank" rel="noreferrer">
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg>
-                  Open local Narrator
-                </a>
-                <a class="btn" href="https://github.com/themantrian-gmail/voicebox-narrator" target="_blank" rel="noreferrer">View project on GitHub</a>
+              <pre>tailscale serve --bg 8787
+tailscale serve status</pre>
+              <ol class="steps-list" start="5" style="margin-top:12px">
+                <li><b>5</b><span>On your phone, turn on Tailscale and open the <code>https://…ts.net</code> link printed above. Enter the access code shown in the Narrator terminal.</span></li>
+              </ol>
+              <div class="studio-box">
+                <label for="studioUrl"><strong>Open your private studio on this phone</strong></label>
+                <p>Paste the <code>https://…ts.net</code> link once. This browser remembers it on this device only. It is not saved on the server.</p>
+                <form id="studioForm" class="studio-form" novalidate>
+                  <input id="studioUrl" class="studio-input" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://your-laptop.your-tailnet.ts.net" aria-label="Private Narrator address" />
+                  <button class="btn btn-primary" type="submit">Save link</button>
+                </form>
+                <a id="studioOpen" class="btn btn-primary" href="#" hidden>Open private Narrator</a>
+                <p id="studioMsg" class="studio-msg" role="status"></p>
               </div>
-              <p class="phone-note"><strong>On your phone:</strong> keep the same terminal running on your laptop and connect the phone to the same Wi-Fi. Open the second address printed in the terminal, <code>http://&lt;laptop-ip&gt;:8787</code>, and enter the same access code. Your voice and video still stay on the laptop.</p>
+              <div class="launch-actions">
+                <a class="btn" href="https://github.com/themantrian-gmail/voicebox-narrator" target="_blank" rel="noreferrer">View project on GitHub</a>
+                <a class="btn" href="http://localhost:8787" target="_blank" rel="noreferrer">Open on the laptop</a>
+              </div>
+              <p class="phone-note"><strong>Keep Voicebox and Narrator running on the laptop.</strong> Tailscale Serve keeps the private HTTPS link available in the background. Do not use Tailscale Funnel: this studio is for your tailnet only.</p>
             </article>
 
             <article class="card">
@@ -467,7 +490,7 @@ npm start</pre>
                 </span>
                 <div>
                   <h2>Private by design</h2>
-                  <p>This page is just the door. The work happens locally.</p>
+                  <p>This page is just the door. The work happens on your laptop.</p>
                 </div>
               </div>
               <div class="privacy-box">
@@ -480,8 +503,8 @@ npm start</pre>
               <div class="privacy-box">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="3"/><path d="M9 10v4m3-6v8m3-5v2"/></svg>
                 <div>
-                  <strong>Your media stays on your computer</strong>
-                  <p>Videos, voice samples, and generated speech go only to the Voicebox server on your machine.</p>
+                  <strong>Your media stays on your laptop</strong>
+                  <p>Videos, voice samples, and speech go only between your phone and your laptop, over your private Tailscale network.</p>
                 </div>
               </div>
               <div class="links-row">
@@ -533,11 +556,68 @@ npm start</pre>
           top.hidden = false;
           top.style.display = 'flex';
         }
+        var STUDIO_KEY = 'narrator.studioUrl';
+        function normalizeStudioUrl(value) {
+          var raw = String(value || '').trim();
+          if (!raw) return null;
+          if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(raw)) raw = 'https://' + raw;
+          var url;
+          try { url = new URL(raw); } catch (err) { return null; }
+          if (url.username || url.password || url.search || url.hash) return null;
+          if (url.pathname !== '/' && url.pathname !== '') return null;
+          if (url.protocol === 'https:') return url.origin;
+          if (url.protocol === 'http:') {
+            var host = url.hostname.toLowerCase();
+            var local = host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '::1';
+            var tailnet = /^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.\d{1,3}\.\d{1,3}$/.test(host);
+            return local || tailnet ? url.origin : null;
+          }
+          return null;
+        }
+        function renderStudioLink() {
+          var link = document.getElementById('studioOpen');
+          if (!link) return;
+          var saved = null;
+          try { saved = normalizeStudioUrl(localStorage.getItem(STUDIO_KEY)); } catch (err) { saved = null; }
+          if (saved) {
+            link.href = saved;
+            link.hidden = false;
+          } else {
+            link.hidden = true;
+            link.removeAttribute('href');
+          }
+        }
+        (function bindStudioForm() {
+          var form = document.getElementById('studioForm');
+          if (!form) return;
+          var input = document.getElementById('studioUrl');
+          var msg = document.getElementById('studioMsg');
+          form.addEventListener('submit', function (event) {
+            event.preventDefault();
+            var url = normalizeStudioUrl(input.value);
+            if (!url) {
+              msg.textContent = 'Enter the https://…ts.net link from “tailscale serve status” on the laptop.';
+              return;
+            }
+            try {
+              localStorage.setItem(STUDIO_KEY, url);
+            } catch (err) {
+              msg.textContent = 'This browser blocked local storage. Copy the link into the address bar instead.';
+              return;
+            }
+            input.value = '';
+            renderStudioLink();
+            msg.textContent = 'Saved on this browser. Tap “Open private Narrator”.';
+          });
+          renderStudioLink();
+        })();
+
         fetch('/api/me', { credentials: 'same-origin', cache: 'no-store' })
           .then(function (res) { return res.json().then(function (data) { return { status: res.status, data: data }; }); })
           .then(function (result) {
             if (result.status === 200 && result.data.owner) {
               renderUser(result.data.user || {});
+              renderStudioLink();
               show('viewOwner');
             } else if (result.status === 403) {
               var text = document.getElementById('notOwnerText');
