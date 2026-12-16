@@ -9,6 +9,110 @@ const LINE_SEEDS = [
   ['line-3', 6.7, 9.9, 'Then fix it firmly with screws.'],
 ];
 
+const QWEN_LANGUAGES = ['zh', 'en', 'ja', 'ko', 'de', 'fr', 'ru', 'pt', 'es', 'it'];
+const CHATTERBOX_LANGUAGES = [
+  ...QWEN_LANGUAGES,
+  'he', 'ar', 'da', 'el', 'fi', 'hi', 'ms', 'nl', 'no', 'pl', 'sv', 'sw', 'tr',
+];
+
+// Shapes follow Voicebox's /models/status, /engines and /dub/capabilities replies.
+const DEFAULT_MODELS = [
+  {
+    model_name: 'whisper-base',
+    display_name: 'Whisper Base',
+    engine: 'whisper',
+    downloaded: true,
+    downloading: false,
+    size_mb: 150,
+    loaded: false,
+    available: true,
+    unavailable_reason: null,
+  },
+  {
+    model_name: 'whisper-turbo',
+    display_name: 'Whisper Turbo',
+    engine: 'whisper',
+    downloaded: false,
+    downloading: false,
+    size_mb: 1600,
+    loaded: false,
+    available: true,
+    unavailable_reason: null,
+  },
+  {
+    model_name: 'chatterbox-tts',
+    display_name: 'Chatterbox TTS (Multilingual)',
+    engine: 'chatterbox',
+    downloaded: true,
+    downloading: false,
+    size_mb: 3200,
+    loaded: false,
+    available: true,
+    unavailable_reason: null,
+  },
+  {
+    model_name: 'qwen-tts-1.7B',
+    display_name: 'Qwen TTS 1.7B',
+    engine: 'qwen',
+    downloaded: false,
+    downloading: false,
+    size_mb: 3500,
+    loaded: false,
+    available: true,
+    unavailable_reason: null,
+  },
+  {
+    model_name: 'qwen-tts-0.6B',
+    display_name: 'Qwen TTS 0.6B',
+    engine: 'qwen',
+    downloaded: false,
+    downloading: false,
+    size_mb: 1200,
+    loaded: false,
+    available: true,
+    unavailable_reason: null,
+  },
+];
+
+const ENGINES = [
+  {
+    engine: 'chatterbox',
+    display_name: 'Chatterbox',
+    models: [
+      {
+        model_name: 'chatterbox-tts',
+        display_name: 'Chatterbox TTS (Multilingual)',
+        model_size: null,
+        languages: CHATTERBOX_LANGUAGES,
+      },
+    ],
+    instruct: false,
+    voice_types: ['cloned'],
+    unavailable_reason: null,
+  },
+  {
+    engine: 'qwen',
+    display_name: 'Qwen3-TTS',
+    models: [
+      {
+        model_name: 'qwen-tts-1.7B',
+        display_name: 'Qwen TTS 1.7B',
+        model_size: '1.7B',
+        languages: QWEN_LANGUAGES,
+      },
+      {
+        model_name: 'qwen-tts-0.6B',
+        display_name: 'Qwen TTS 0.6B',
+        model_size: '0.6B',
+        languages: QWEN_LANGUAGES,
+      },
+    ],
+    instruct: false,
+    voice_types: ['cloned'],
+    unavailable_reason: null,
+  },
+];
+
 function payloadFromMultipart(buffer) {
   const text = buffer.toString('latin1');
   const match = text.match(/name="payload"\r?\n\r?\n(\{[\s\S]*?\})\r?\n--/);
@@ -20,8 +124,19 @@ function payloadFromMultipart(buffer) {
   }
 }
 
-export function startMockVoicebox({ port = 0, videoPath = process.env.MOCK_VIDEO_PATH } = {}) {
+export function startMockVoicebox({
+  port = 0,
+  videoPath = process.env.MOCK_VIDEO_PATH,
+  models = DEFAULT_MODELS,
+  ffmpeg = true,
+  filesystemHealthy = true,
+} = {}) {
   const state = {
+    models: models.map((model) => ({ ...model })),
+    ffmpeg: ffmpeg !== false,
+    filesystemHealthy: filesystemHealthy !== false,
+    diskFreeMb: 64000,
+    healthStatus: 'healthy',
     profiles: [
       {
         id: 'voice-1',
@@ -172,7 +287,51 @@ export function startMockVoicebox({ port = 0, videoPath = process.env.MOCK_VIDEO
       const method = req.method || 'GET';
 
       if (method === 'GET' && pathname === '/health') {
-        send(res, 200, { status: 'ok' });
+        send(res, 200, {
+          status: state.healthStatus,
+          model_loaded: false,
+          model_downloaded: true,
+          gpu_available: true,
+          gpu_type: 'CUDA (Test GPU)',
+          backend_type: 'pytorch',
+          backend_variant: 'cuda',
+        });
+        return;
+      }
+
+      if (method === 'GET' && pathname === '/models/status') {
+        send(res, 200, { models: state.models });
+        return;
+      }
+
+      if (method === 'GET' && pathname === '/engines') {
+        send(res, 200, { engines: ENGINES });
+        return;
+      }
+
+      if (method === 'GET' && pathname === '/dub/capabilities') {
+        const whisper = state.models
+          .filter((model) => model.engine === 'whisper' && model.downloaded)
+          .map((model) => model.model_name.replace(/^whisper-/, ''));
+        send(res, 200, {
+          ffmpeg: state.ffmpeg,
+          speech_recognition: { ready: whisper.length > 0, downloaded: whisper, default: whisper[0] || null },
+          speaker_detection: { ready: false, available: false },
+          llm: {},
+          separation: { name: 'uvr-mdx-net-voc-ft', installed: true, installing: false },
+          models: [],
+          stages: ['prepare', 'separate', 'transcribe', 'lines', 'clone', 'generate', 'fit', 'autofit', 'mix', 'export'],
+        });
+        return;
+      }
+
+      if (method === 'GET' && pathname === '/health/filesystem') {
+        send(res, 200, {
+          healthy: state.filesystemHealthy,
+          disk_free_mb: state.diskFreeMb,
+          disk_total_mb: 120000,
+          directories: [],
+        });
         return;
       }
 
