@@ -1,0 +1,9 @@
+node_modules/
+.narrator/
+.site-id
+site-dist/
+.upstream-voicebox/
+.tmp/
+*.log
+.env
+.env.*

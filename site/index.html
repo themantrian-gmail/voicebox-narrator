@@ -1,0 +1,555 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b0b0f" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Private Studio · Narrator for Voicebox</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <style>
+      :root {
+        --bg: #0b0b0f;
+        --line: rgba(255, 255, 255, 0.09);
+        --text: #f6f1e7;
+        --muted: #aaa4b8;
+        --faint: #7b7588;
+        --accent: #ff8e63;
+        --accent-soft: #ffbe9a;
+        --ok: #6ee7b7;
+        --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+        --sans: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+        --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+      }
+      * { box-sizing: border-box; }
+      [hidden] { display: none !important; }
+      html { color-scheme: dark; -webkit-text-size-adjust: 100%; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background: var(--bg);
+        color: var(--text);
+        font-family: var(--sans);
+        font-size: 16px;
+        line-height: 1.55;
+        -webkit-font-smoothing: antialiased;
+        overflow-x: hidden;
+      }
+      body::before {
+        content: "";
+        position: fixed;
+        inset: 0;
+        z-index: -2;
+        background:
+          radial-gradient(620px 520px at 8% -8%, rgba(255, 122, 85, 0.25), transparent 68%),
+          radial-gradient(600px 520px at 100% 18%, rgba(125, 100, 255, 0.18), transparent 70%),
+          var(--bg);
+      }
+      body::after {
+        content: "";
+        position: fixed;
+        inset: 0;
+        z-index: -1;
+        pointer-events: none;
+        background-image: radial-gradient(rgba(255, 255, 255, 0.055) 0.6px, transparent 0.7px);
+        background-size: 5px 5px;
+        opacity: 0.35;
+      }
+      a { color: inherit; }
+      button { font: inherit; color: inherit; }
+      .topbar {
+        max-width: 1120px;
+        margin: 0 auto;
+        padding: 22px 28px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
+      }
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 11px;
+        text-decoration: none;
+      }
+      .brand-mark {
+        width: 38px;
+        height: 38px;
+        border-radius: 12px;
+        background: linear-gradient(135deg, #ffb27d, #ff755e);
+        display: grid;
+        place-items: center;
+        box-shadow: 0 8px 26px rgba(255, 125, 99, 0.25);
+        flex-shrink: 0;
+      }
+      .brand-mark svg { width: 23px; height: 23px; fill: #23100b; }
+      .brand-text { font-weight: 700; letter-spacing: -0.01em; font-size: 1.04rem; white-space: nowrap; }
+      .brand-text small { color: var(--muted); font-weight: 500; font-size: 0.82rem; margin-left: 2px; }
+      .user-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 9px;
+        padding: 6px 12px 6px 7px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.035);
+        font-size: 0.78rem;
+        color: #d8d2e2;
+        max-width: 260px;
+      }
+      .user-chip img, .avatar-fallback {
+        width: 27px;
+        height: 27px;
+        border-radius: 50%;
+        object-fit: cover;
+        flex-shrink: 0;
+      }
+      .avatar-fallback {
+        display: grid;
+        place-items: center;
+        background: rgba(255, 142, 99, 0.16);
+        color: var(--accent-soft);
+        font-weight: 700;
+        font-size: 0.72rem;
+      }
+      .user-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .signout-btn {
+        border: 1px solid var(--line);
+        background: rgba(255, 255, 255, 0.035);
+        border-radius: 999px;
+        padding: 8px 13px;
+        color: var(--muted);
+        font-size: 0.78rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: color 0.18s ease, background 0.18s ease;
+      }
+      .signout-btn:hover { color: var(--text); background: rgba(255, 255, 255, 0.08); }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        padding: 12px 18px;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.04);
+        color: var(--text);
+        font-weight: 600;
+        font-size: 0.88rem;
+        line-height: 1.2;
+        text-decoration: none;
+        cursor: pointer;
+        transition: background 0.18s ease, transform 0.18s ease, border-color 0.18s ease;
+      }
+      .btn:hover { background: rgba(255, 255, 255, 0.08); transform: translateY(-1px); }
+      .btn-primary {
+        border-color: transparent;
+        background: linear-gradient(135deg, #ffb680, #ff7b61);
+        color: #24110b;
+        box-shadow: 0 12px 32px rgba(255, 125, 99, 0.24);
+      }
+      .btn-primary:hover { background: linear-gradient(135deg, #ffc092, #ff886f); }
+      .btn svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+      main { max-width: 1120px; margin: 0 auto; padding: 0 28px 64px; }
+
+      /* Centered gate screens */
+      .gate-wrap { min-height: calc(100vh - 92px); display: grid; place-items: center; padding: 22px 0 60px; }
+      .gate {
+        width: min(100%, 520px);
+        padding: 36px;
+        border: 1px solid var(--line);
+        border-radius: 28px;
+        background: linear-gradient(180deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.018));
+        box-shadow: 0 34px 100px rgba(0, 0, 0, 0.4);
+        backdrop-filter: blur(16px);
+        text-align: center;
+      }
+      .gate h1 {
+        margin: 18px 0 12px;
+        font-family: var(--serif);
+        font-weight: 400;
+        font-size: clamp(2.3rem, 7vw, 3.1rem);
+        line-height: 1;
+        letter-spacing: -0.035em;
+      }
+      .gate h1 em { font-style: italic; color: var(--accent-soft); }
+      .gate p { margin: 0 auto; max-width: 400px; color: var(--muted); font-size: 0.93rem; line-height: 1.65; }
+      .gate .btn { margin-top: 24px; }
+      .gate .btn svg { width: 18px; height: 18px; }
+      .gate-foot { margin-top: 18px !important; color: var(--faint) !important; font-size: 0.76rem !important; }
+      .gate-mark {
+        width: 62px;
+        height: 62px;
+        margin: 0 auto;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        border: 1px solid rgba(255, 142, 99, 0.3);
+        background: rgba(255, 142, 99, 0.1);
+        color: var(--accent-soft);
+      }
+      .gate-mark svg { width: 27px; height: 27px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+      .eyebrow {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 0.68rem;
+        font-weight: 700;
+        letter-spacing: 0.16em;
+        color: var(--accent-soft);
+      }
+      .eyebrow i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 5px rgba(255, 142, 99, 0.13); }
+      .loading-dots { display: inline-flex; gap: 5px; margin-top: 18px; }
+      .loading-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); opacity: 0.35; animation: blink 1.1s ease-in-out infinite; }
+      .loading-dots i:nth-child(2) { animation-delay: 0.16s; }
+      .loading-dots i:nth-child(3) { animation-delay: 0.32s; }
+      @keyframes blink { 50% { opacity: 1; } }
+
+      /* Owner launchpad */
+      .hero { padding: 30px 0 36px; display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(260px, 0.7fr); gap: 36px; align-items: end; }
+      .hero h1 {
+        margin: 16px 0 16px;
+        font-family: var(--serif);
+        font-weight: 400;
+        font-size: clamp(2.7rem, 6vw, 4.6rem);
+        line-height: 0.98;
+        letter-spacing: -0.038em;
+      }
+      .hero h1 em {
+        display: inline-block;
+        font-style: italic;
+        background: linear-gradient(100deg, #ffd0a8 0%, #ffab7e 42%, #ff7760 100%);
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+        padding-right: 0.05em;
+      }
+      .hero p { margin: 0; max-width: 590px; color: #bbb5c8; font-size: 1.02rem; line-height: 1.68; }
+      .hero-art {
+        position: relative;
+        padding: 20px;
+        border: 1px solid var(--line);
+        border-radius: 22px;
+        background: linear-gradient(160deg, rgba(255, 142, 99, 0.1), rgba(255, 255, 255, 0.02) 55%);
+        box-shadow: 0 26px 70px rgba(0, 0, 0, 0.26);
+      }
+      .art-screen {
+        aspect-ratio: 16 / 9;
+        border-radius: 14px;
+        background:
+          radial-gradient(240px 140px at 70% 25%, rgba(255, 174, 128, 0.36), transparent 70%),
+          linear-gradient(160deg, #25212a, #111116);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        padding: 13px;
+        overflow: hidden;
+        position: relative;
+      }
+      .art-top { display: flex; justify-content: space-between; align-items: center; font-size: 0.62rem; letter-spacing: 0.12em; color: rgba(255, 255, 255, 0.64); font-weight: 700; }
+      .art-rec { display: inline-flex; align-items: center; gap: 5px; }
+      .art-rec i { width: 6px; height: 6px; border-radius: 50%; background: #ff8a72; }
+      .art-bars { display: flex; align-items: flex-end; gap: 5px; height: 54px; }
+      .art-bars i { flex: 1; border-radius: 4px; background: linear-gradient(180deg, #ffc091, #ff7b61); transform-origin: bottom; animation: bar 1.2s ease-in-out infinite; }
+      .art-bars i:nth-child(1) { height: 35%; animation-delay: -0.4s; }
+      .art-bars i:nth-child(2) { height: 72%; animation-delay: -0.1s; }
+      .art-bars i:nth-child(3) { height: 46%; animation-delay: -0.7s; }
+      .art-bars i:nth-child(4) { height: 95%; animation-delay: -0.25s; }
+      .art-bars i:nth-child(5) { height: 58%; animation-delay: -0.85s; }
+      .art-bars i:nth-child(6) { height: 80%; animation-delay: -0.55s; }
+      .art-bars i:nth-child(7) { height: 32%; animation-delay: -0.3s; }
+      .art-bars i:nth-child(8) { height: 65%; animation-delay: -0.65s; }
+      .art-bars i:nth-child(9) { height: 42%; animation-delay: -0.45s; }
+      @keyframes bar { 0%, 100% { transform: scaleY(0.45); } 50% { transform: scaleY(1); } }
+      .art-caption { margin-top: 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--muted); font-size: 0.74rem; }
+      .art-caption strong { color: #f1eadd; font-size: 0.8rem; }
+
+      .launch-grid { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr); gap: 20px; align-items: start; }
+      .card {
+        border: 1px solid var(--line);
+        border-radius: 24px;
+        padding: 26px;
+        background: linear-gradient(180deg, rgba(255, 255, 255, 0.047), rgba(255, 255, 255, 0.017));
+        box-shadow: 0 24px 66px rgba(0, 0, 0, 0.26);
+        backdrop-filter: blur(14px);
+      }
+      .card + .card { margin-top: 20px; }
+      .card-head { display: flex; align-items: flex-start; gap: 13px; margin-bottom: 18px; }
+      .num {
+        width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0;
+        border: 1px solid rgba(255, 142, 99, 0.36); background: rgba(255, 142, 99, 0.1); color: var(--accent-soft);
+        font-family: var(--serif); font-style: italic; font-size: 1rem; line-height: 1;
+      }
+      .card h2 { margin: 0; font-size: 1.08rem; letter-spacing: -0.012em; line-height: 1.3; }
+      .card-head p { margin: 5px 0 0; color: var(--muted); font-size: 0.83rem; line-height: 1.45; }
+      .steps-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 12px; }
+      .steps-list li { display: flex; gap: 11px; align-items: flex-start; color: #c6c0d2; font-size: 0.88rem; line-height: 1.55; }
+      .steps-list li b { flex-shrink: 0; width: 21px; height: 21px; margin-top: 1px; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, 0.07); color: #f0e9df; font-size: 0.7rem; font-weight: 700; }
+      code {
+        padding: 2px 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.075); color: #f1e7da;
+        font-family: var(--mono); font-size: 0.8em; overflow-wrap: anywhere;
+      }
+      pre {
+        margin: 12px 0 0; padding: 13px 15px; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 13px;
+        background: rgba(7, 7, 10, 0.65); color: #e9e2d6; font-family: var(--mono); font-size: 0.78rem; line-height: 1.7;
+        overflow-x: auto; white-space: pre;
+      }
+      pre .c { color: #8a8497; }
+      .launch-actions { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 18px; }
+      .phone-note { margin: 14px 0 0; padding: 11px 13px; border: 1px solid rgba(255, 142, 99, 0.2); border-radius: 12px; background: rgba(255, 142, 99, 0.06); color: #ffc8ab; font-size: 0.8rem; line-height: 1.55; }
+      .feature-list { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+      .feature-list li { padding: 11px 12px; border: 1px solid rgba(255, 255, 255, 0.065); border-radius: 13px; background: rgba(255, 255, 255, 0.022); font-size: 0.82rem; color: #d1cbdc; line-height: 1.45; }
+      .feature-list li span { display: block; color: var(--accent-soft); font-size: 0.68rem; font-weight: 700; letter-spacing: 0.09em; margin-bottom: 3px; }
+      .privacy-box { display: flex; gap: 11px; align-items: flex-start; padding: 14px 15px; border: 1px solid rgba(110, 231, 183, 0.18); border-radius: 15px; background: rgba(110, 231, 183, 0.055); margin-top: 18px; }
+      .privacy-box svg { width: 19px; height: 19px; flex-shrink: 0; margin-top: 1px; fill: none; stroke: #8fe0bb; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+      .privacy-box strong { display: block; font-size: 0.84rem; color: #d9f7e9; }
+      .privacy-box p { margin: 2px 0 0; color: #a5cbbd; font-size: 0.8rem; line-height: 1.55; }
+      .links-row { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 18px; font-size: 0.8rem; color: var(--faint); }
+      .links-row a { color: #d4cedf; text-decoration: none; border-bottom: 1px solid rgba(255, 255, 255, 0.15); padding-bottom: 1px; }
+      .links-row a:hover { color: var(--accent-soft); border-color: rgba(255, 142, 99, 0.5); }
+      footer { max-width: 1120px; margin: 0 auto; padding: 22px 28px 36px; border-top: 1px solid rgba(255, 255, 255, 0.06); display: flex; justify-content: space-between; gap: 12px; color: var(--faint); font-size: 0.76rem; flex-wrap: wrap; }
+
+      @media (max-width: 920px) {
+        .hero { grid-template-columns: 1fr; gap: 24px; padding-top: 22px; }
+        .hero-art { max-width: 460px; }
+        .launch-grid { grid-template-columns: 1fr; }
+      }
+      @media (max-width: 640px) {
+        .topbar { padding: 17px 18px; }
+        main { padding: 0 18px 46px; }
+        footer { padding: 20px 18px 32px; }
+        .brand-text small { display: none; }
+        .gate { padding: 28px 22px; }
+        .card { padding: 21px; border-radius: 22px; }
+        .feature-list { grid-template-columns: 1fr; }
+        .hero h1 { font-size: clamp(2.45rem, 11.5vw, 3.4rem); }
+        .user-chip { display: none; }
+        .launch-actions .btn { width: 100%; }
+        .signout-btn { padding: 7px 11px; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        * { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="Narrator for Voicebox">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32"><rect x="6" y="12" width="3" height="8" rx="1.5"/><rect x="12" y="7" width="3" height="18" rx="1.5"/><rect x="18" y="10" width="3" height="12" rx="1.5"/><rect x="24" y="14" width="3" height="4" rx="1.5"/></svg>
+        </span>
+        <span class="brand-text">Narrator <small>for Voicebox</small></span>
+      </a>
+      <div id="topActions" hidden style="display:flex;align-items:center;gap:8px">
+        <span class="user-chip" id="userChip"></span>
+        <form method="post" action="/auth/freebuff/signout" style="margin:0">
+          <input type="hidden" name="returnTo" value="/" />
+          <button class="signout-btn" type="submit">Sign out</button>
+        </form>
+      </div>
+    </header>
+
+    <main>
+      <section id="viewLoading" class="gate-wrap">
+        <div class="gate">
+          <div class="gate-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><rect x="5" y="10" width="2" height="4" rx="1"/><rect x="9" y="6" width="2" height="12" rx="1"/><rect x="13" y="8" width="2" height="8" rx="1"/><rect x="17" y="11" width="2" height="2" rx="1"/></svg>
+          </div>
+          <h1>Opening your <em>studio.</em></h1>
+          <p>Checking your private access…</p>
+          <div class="loading-dots" aria-hidden="true"><i></i><i></i><i></i></div>
+        </div>
+      </section>
+
+      <section id="viewSignedOut" class="gate-wrap" hidden>
+        <div class="gate">
+          <div class="gate-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="3"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+          </div>
+          <span class="eyebrow"><i></i>PRIVATE STUDIO</span>
+          <h1>This studio is <em>locked.</em></h1>
+          <p>Sign in with the Freebuff account that owns this space. Narrator uses that sign-in as its key — no password to remember.</p>
+          <a class="btn btn-primary" href="/auth/freebuff/signin?returnTo=/">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9m0 0 4-4m-4 4L8 8M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/></svg>
+            Sign in with Freebuff
+          </a>
+          <p class="gate-foot">Only the owner account can continue. Everyone else is turned away.</p>
+        </div>
+      </section>
+
+      <section id="viewNotOwner" class="gate-wrap" hidden>
+        <div class="gate">
+          <div class="gate-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M8.5 8.5l7 7m0-7-7 7"/></svg>
+          </div>
+          <span class="eyebrow"><i></i>OWNER ONLY</span>
+          <h1>This isn't the <em>owner account.</em></h1>
+          <p id="notOwnerText">You are signed in with another Freebuff account. This studio only opens for its owner.</p>
+          <form method="post" action="/auth/freebuff/signout" style="margin-top:22px">
+            <input type="hidden" name="returnTo" value="/" />
+            <button class="btn btn-primary" type="submit">Sign out and try another account</button>
+          </form>
+          <p class="gate-foot">If you are the owner, sign out and use the account whose email matches the studio.</p>
+        </div>
+      </section>
+
+      <div id="viewOwner" hidden>
+        <section class="hero">
+          <div>
+            <span class="eyebrow"><i></i>PRIVATE ACCESS GRANTED</span>
+            <h1>Welcome back, <em>it's your voice.</em></h1>
+            <p>This gated page is your launchpad. The Narrator editor runs on the computer with Voicebox, so your videos, voice samples, and renders never leave your machine.</p>
+          </div>
+          <div class="hero-art" aria-hidden="true">
+            <div class="art-screen">
+              <div class="art-top"><span class="art-rec"><i></i>YOUR VOICE</span><span>NARRATION READY</span></div>
+              <div class="art-bars"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            </div>
+            <div class="art-caption"><strong>work-clip-narrated.mp4</strong><span>Private · local render</span></div>
+          </div>
+        </section>
+
+        <div class="launch-grid">
+          <div>
+            <article class="card">
+              <div class="card-head">
+                <span class="num">1</span>
+                <div>
+                  <h2>Start Narrator on your computer</h2>
+                  <p>One terminal, three steps. Voicebox must be running too.</p>
+                </div>
+              </div>
+              <ol class="steps-list">
+                <li><b>1</b><span>Install and open <a href="https://github.com/jamiepine/voicebox" target="_blank" rel="noreferrer" style="color:#ffbe9a">Voicebox</a>. Clone your voice under <strong>Voices</strong> (use 10–20 seconds of clean speech).</span></li>
+                <li><b>2</b><span>Get this project on the same computer, then start it:</span></li>
+              </ol>
+              <pre><span class="c"># no npm install needed for the local app</span>
+git clone https://github.com/themantrian-gmail/voicebox-narrator.git
+cd voicebox-narrator
+npm start</pre>
+              <ol class="steps-list" start="3" style="margin-top:12px">
+                <li><b>3</b><span>Open <code>http://localhost:8787</code> and enter the access code printed in the terminal (<code>.narrator/access-code.txt</code>).</span></li>
+              </ol>
+              <div class="launch-actions">
+                <a class="btn btn-primary" href="http://localhost:8787" target="_blank" rel="noreferrer">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg>
+                  Open local Narrator
+                </a>
+                <a class="btn" href="https://github.com/themantrian-gmail/voicebox-narrator" target="_blank" rel="noreferrer">View project on GitHub</a>
+              </div>
+              <p class="phone-note"><strong>On your phone:</strong> keep the same terminal running on your laptop and connect the phone to the same Wi-Fi. Open the second address printed in the terminal, <code>http://&lt;laptop-ip&gt;:8787</code>, and enter the same access code. Your voice and video still stay on the laptop.</p>
+            </article>
+
+            <article class="card">
+              <div class="card-head">
+                <span class="num">2</span>
+                <div>
+                  <h2>What happens inside</h2>
+                  <p>A simple three-step studio built on Voicebox's dubbing engine.</p>
+                </div>
+              </div>
+              <ul class="feature-list">
+                <li><span>STEP 1</span>Add a voice sample or pick a voice you already cloned in Voicebox.</li>
+                <li><span>STEP 2</span>Upload the video of people working. Narrator finds the speech and writes the script.</li>
+                <li><span>STEP 3</span>Edit the lines, keep or remove the original work sounds, then render.</li>
+                <li><span>RESULT</span>Preview the narrated video and download a finished MP4.</li>
+              </ul>
+            </article>
+          </div>
+
+          <div>
+            <article class="card">
+              <div class="card-head">
+                <span class="num" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4.5 6v5.2c0 4.4 3 8 7.5 9.8 4.5-1.8 7.500-5.4 7.500-9.800V6L12 3Z"/></svg>
+                </span>
+                <div>
+                  <h2>Private by design</h2>
+                  <p>This page is just the door. The work happens locally.</p>
+                </div>
+              </div>
+              <div class="privacy-box">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.500 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></svg>
+                <div>
+                  <strong>Only you see this page</strong>
+                  <p>It requires your Freebuff sign-in and your owner email. No other account can open it.</p>
+                </div>
+              </div>
+              <div class="privacy-box">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="3"/><path d="M9 10v4m3-6v8m3-5v2"/></svg>
+                <div>
+                  <strong>Your media stays on your computer</strong>
+                  <p>Videos, voice samples, and generated speech go only to the Voicebox server on your machine.</p>
+                </div>
+              </div>
+              <div class="links-row">
+                <a href="https://github.com/jamiepine/voicebox" target="_blank" rel="noreferrer">Voicebox setup &amp; models</a>
+                <a href="https://github.com/themantrian-gmail/voicebox-narrator#readme" target="_blank" rel="noreferrer">Narrator guide</a>
+              </div>
+            </article>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <footer>
+      <span>Narrator for Voicebox · private studio</span>
+      <span>Runs locally · Your voice, your data</span>
+    </footer>
+
+    <script>
+      (function () {
+        var views = ['viewLoading', 'viewSignedOut', 'viewNotOwner', 'viewOwner'];
+        function show(id) {
+          views.forEach(function (name) {
+            var node = document.getElementById(name);
+            if (node) node.hidden = name !== id;
+          });
+        }
+        function initials(name) {
+          return String(name || 'You').trim().split(/\s+/).slice(0, 2).map(function (part) { return part.charAt(0).toUpperCase(); }).join('') || 'Y';
+        }
+        function renderUser(user) {
+          var chip = document.getElementById('userChip');
+          chip.textContent = '';
+          if (user.picture) {
+            var img = document.createElement('img');
+            img.src = user.picture;
+            img.alt = '';
+            img.referrerPolicy = 'no-referrer';
+            chip.appendChild(img);
+          } else {
+            var fallback = document.createElement('span');
+            fallback.className = 'avatar-fallback';
+            fallback.textContent = initials(user.name);
+            chip.appendChild(fallback);
+          }
+          var label = document.createElement('span');
+          label.textContent = user.name || user.email || 'Owner';
+          chip.appendChild(label);
+          var top = document.getElementById('topActions');
+          top.hidden = false;
+          top.style.display = 'flex';
+        }
+        fetch('/api/me', { credentials: 'same-origin', cache: 'no-store' })
+          .then(function (res) { return res.json().then(function (data) { return { status: res.status, data: data }; }); })
+          .then(function (result) {
+            if (result.status === 200 && result.data.owner) {
+              renderUser(result.data.user || {});
+              show('viewOwner');
+            } else if (result.status === 403) {
+              var text = document.getElementById('notOwnerText');
+              text.textContent = 'You are signed in as ' + (result.data.signedInAs || 'another account') + '. This private studio only opens for its owner.';
+              document.getElementById('topActions').hidden = true;
+              show('viewNotOwner');
+            } else {
+              show('viewSignedOut');
+            }
+          })
+          .catch(function () { show('viewSignedOut'); });
+      })();
+    </script>
+  </body>
+</html>

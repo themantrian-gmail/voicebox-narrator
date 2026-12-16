@@ -1,0 +1,23 @@
+{
+  "name": "voicebox-narrator",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Upload a video and narrate it in your own cloned Voicebox voice.",
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "build:site": "node scripts/build-site.mjs",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@freebuff/auth": "^0.1.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "wrangler": "^4.0.0"
+  },
+  "license": "MIT"
+}
